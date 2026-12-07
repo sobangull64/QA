@@ -1,0 +1,70 @@
+suite_name: "Web Portal Deterministic Smoke & Error Suite"
+platform: "web"
+target_config:
+  url: "http://127.0.0.1:8000/test-portal"
+  headless: true
+tests:
+  - id: "WEB-001"
+    name: "Valid Portal Sign-In & Role Selection"
+    default_severity: "major"
+    steps:
+      - action: "open"
+        value: "http://127.0.0.1:8000/test-portal"
+        timeout_ms: 5000
+      - action: "assert_status"
+        expected: 200
+        severity: "major"
+      - action: "type"
+        by: "id"
+        selector: "username"
+        value: "alice.qa"
+      - action: "type"
+        by: "id"
+        selector: "role"
+        value: "qa_lead"
+      - action: "click"
+        by: "id"
+        selector: "login-btn"
+      - action: "assert_text_contains"
+        by: "id"
+        selector: "status-banner"
+        expected: "Signed in as alice.qa (qa_lead)"
+        severity: "minor"
+      - action: "assert_url_contains"
+        expected: "signed_in=true"
+        severity: "mid"
+
+  - id: "WEB-002"
+    name: "UI Copy Verification (Intentional Minor Mismatch)"
+    default_severity: "minor"
+    steps:
+      - action: "open"
+        value: "http://127.0.0.1:8000/test-portal"
+      - action: "assert_text_equals"
+        by: "id"
+        selector: "portal-title"
+        expected: "Acme Production Portal"
+        timeout_ms: 2000
+
+  - id: "WEB-003"
+    name: "Functional Input Control Check (Intentional Mid Failure)"
+    steps:
+      - action: "open"
+        value: "http://127.0.0.1:8000/test-portal"
+      - action: "click"
+        by: "css"
+        selector: "#nonexistent-filter-btn"
+        timeout_ms: 1200
+        stop_on_fail: true
+      - action: "assert_visible"
+        by: "id"
+        selector: "status-banner"
+
+  - id: "WEB-004"
+    name: "Critical Endpoint Status Check (Intentional Major Failure)"
+    steps:
+      - action: "open"
+        value: "http://127.0.0.1:8000/test-portal"
+      - action: "assert_status"
+        expected: 201
+        severity: "major"

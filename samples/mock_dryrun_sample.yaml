@@ -1,0 +1,59 @@
+suite_name: "Mock Dry-Run Multi-Severity Suite"
+platform: "mock"
+target_config:
+  url: "mock://portal.local/dashboard"
+  simulate_latency_ms: 30
+tests:
+  - id: "MOCK-001"
+    name: "Happy Path Login & Dashboard Verification"
+    default_severity: "major"
+    steps:
+      - action: "open"
+        value: "mock://portal.local/login"
+      - action: "type"
+        by: "css"
+        selector: "#username"
+        value: "qa_operator"
+      - action: "click"
+        by: "css"
+        selector: "#login-btn"
+      - action: "assert_text_contains"
+        by: "css"
+        selector: "#welcome-banner"
+        expected: "Welcome back, QA Engineer"
+      - action: "assert_status"
+        expected: 200
+
+  - id: "MOCK-002"
+    name: "UI Badge Copy Mismatch (Minor Error)"
+    steps:
+      - action: "open"
+        value: "mock://portal.local/cart"
+      - action: "assert_text_equals"
+        by: "css"
+        selector: "#cart-badge"
+        expected: "3 items"
+
+  - id: "MOCK-003"
+    name: "Checkout Coupon Input Missing (Mid Error)"
+    steps:
+      - action: "open"
+        value: "mock://portal.local/checkout"
+      - action: "type"
+        by: "css"
+        selector: "#missing-coupon-input"
+        value: "SAVE20"
+        stop_on_fail: true
+      - action: "click"
+        by: "css"
+        selector: "#apply-coupon"
+
+  - id: "MOCK-004"
+    name: "Order Submit Server Crash (Major Error)"
+    steps:
+      - action: "open"
+        value: "mock://portal.local/order/crash-500"
+        stop_on_fail: true
+      - action: "assert_status"
+        expected: 200
+        severity: "major"

@@ -1,0 +1,49 @@
+suite_name: "Android App UiAutomator2 Sample Suite"
+platform: "android"
+target_config:
+  deviceName: "Pixel_8_API_34"
+  appPackage: "com.example.shopapp"
+  appActivity: ".MainActivity"
+  appium_url: "http://127.0.0.1:4723"
+  autoGrantPermissions: true
+tests:
+  - id: "AND-001"
+    name: "Launch App & Sign In via Compose TestTags"
+    default_severity: "major"
+    steps:
+      - action: "open"
+        timeout_ms: 10000
+      - action: "type"
+        by: "accessibility_id"
+        selector: "email_input"
+        value: "qa.user@example.com"
+        timeout_ms: 5000
+      - action: "type"
+        by: "accessibility_id"
+        selector: "password_input"
+        value: "DeterministicPass123"
+        timeout_ms: 5000
+      - action: "click"
+        by: "accessibility_id"
+        selector: "login_submit_button"
+        stop_on_fail: true
+      - action: "assert_visible"
+        by: "id"
+        selector: "com.example.shopapp:id/home_toolbar"
+        severity: "minor"
+
+  - id: "AND-002"
+    name: "Catalog Navigation & Back Hardware Button"
+    default_severity: "mid"
+    steps:
+      - action: "click"
+        by: "xpath"
+        selector: "//android.widget.TextView[@text='Electronics']"
+        timeout_ms: 5000
+      - action: "assert_text_contains"
+        by: "class_name"
+        selector: "android.widget.TextView"
+        expected: "Electronics"
+        severity: "minor"
+      - action: "press_back"
+        timeout_ms: 3000

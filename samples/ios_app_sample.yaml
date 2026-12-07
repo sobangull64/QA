@@ -1,0 +1,46 @@
+suite_name: "iOS App XCUITest Sample Suite"
+platform: "ios"
+target_config:
+  deviceName: "iPhone 15 Pro"
+  platformVersion: "17.5"
+  bundleId: "com.example.ios.portal"
+  appium_url: "http://127.0.0.1:4723"
+tests:
+  - id: "IOS-001"
+    name: "Launch iOS Portal & Verify Dashboard"
+    default_severity: "major"
+    steps:
+      - action: "open"
+        timeout_ms: 10000
+      - action: "type"
+        by: "accessibility_id"
+        selector: "usernameField"
+        value: "ios_tester"
+        timeout_ms: 5000
+      - action: "type"
+        by: "accessibility_id"
+        selector: "passwordField"
+        value: "Secret123!"
+        timeout_ms: 5000
+      - action: "click"
+        by: "accessibility_id"
+        selector: "signInButton"
+        stop_on_fail: true
+      - action: "assert_text_equals"
+        by: "accessibility_id"
+        selector: "welcomeHeader"
+        expected: "Welcome, ios_tester"
+        severity: "minor"
+
+  - id: "IOS-002"
+    name: "Profile Sheet Presentation"
+    default_severity: "mid"
+    steps:
+      - action: "click"
+        by: "xpath"
+        selector: "//XCUIElementTypeButton[@name='Profile']"
+        timeout_ms: 5000
+      - action: "assert_visible"
+        by: "class_name"
+        selector: "XCUIElementTypeNavigationBar"
+        severity: "minor"

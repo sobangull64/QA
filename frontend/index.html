@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Deterministic QA Studio — Web, Android &amp; iOS</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: #09090b; }
+    ::-webkit-scrollbar-thumb { background: #27272a; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3f3f46; }
+    /* Live log "failures only" filter */
+    #console-output.failures-only > div:not([data-fail]):not([data-summary]) { display: none; }
+  </style>
+</head>
+<body class="bg-zinc-950 text-zinc-100 antialiased h-screen flex flex-col overflow-hidden selection:bg-blue-600/40">
+
+  <!-- Top Navigation & Quick Run Bar -->
+  <header class="h-14 shrink-0 border-b border-zinc-800 bg-zinc-900/80 backdrop-blur px-4 flex items-center justify-between gap-4">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center font-mono font-bold text-sm text-white shadow-sm">
+        QA
+      </div>
+      <div>
+        <div class="text-sm font-semibold tracking-tight text-zinc-100 leading-tight">Deterministic QA Studio</div>
+        <div class="text-[11px] text-zinc-400 font-mono">Zero-AI &bull; Playwright &bull; Appium &bull; Mock</div>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-3">
+      <!-- ADB Status Badge -->
+      <button id="adb-badge" onclick="refreshAdbStatus()" title="Click to re-scan ADB devices"
+        class="flex items-center gap-2 px-3 py-1.5 rounded-full border border-zinc-700/80 bg-zinc-950/80 text-xs font-mono text-zinc-300 hover:border-zinc-600 transition">
+        <span id="adb-dot" class="w-2 h-2 rounded-full bg-zinc-500"></span>
+        <span id="adb-text">Checking ADB...</span>
+      </button>
+
+      <!-- Headless / Headed Toggle -->
+      <label class="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-zinc-800 bg-zinc-950/60 text-xs text-zinc-300 cursor-pointer select-none">
+        <input id="headless-toggle" type="checkbox" checked class="accent-blue-500 rounded" />
+        <span>Headless Browser</span>
+      </label>
+
+      <!-- Run Suite CTA -->
+      <button id="run-suite-btn" onclick="runActiveSuite()"
+        class="inline-flex items-center gap-2 px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-sm transition">
+        <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20"><path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z"/></svg>
+        <span id="run-suite-label">Run Suite</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 flex min-h-0">
+
+    <!-- Left Sidebar: Suite Library -->
+    <aside class="w-72 shrink-0 border-r border-zinc-800 bg-zinc-900/40 flex flex-col min-h-0">
+      <div class="p-3 border-b border-zinc-800 flex flex-col gap-2">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Suite Library</span>
+          <span id="suite-count" class="text-[11px] font-mono text-zinc-500">0</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="openNewSuiteModal()"
+            class="px-2.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition">
+            + New Test Suite
+          </button>
+          <button onclick="openImportModal()"
+            class="px-2.5 py-1.5 rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-xs font-medium transition">
+            Import YAML/JSON
+          </button>
+        </div>
+      </div>
+
+      <div id="suite-library" class="flex-1 overflow-y-auto p-2 space-y-4">
+        <!-- Populated dynamically grouped by platform -->
+      </div>
+    </aside>
+
+    <!-- Center Workspace -->
+    <main class="flex-1 flex flex-col min-w-0 min-h-0 bg-zinc-950">
+
+      <!-- Tab Bar -->
+      <div class="h-11 shrink-0 border-b border-zinc-800 px-4 flex items-center justify-between bg-zinc-900/20">
+        <nav class="flex items-center gap-1 h-full">
+          <button data-tab="builder" onclick="switchTab('builder')"
+            class="tab-btn h-full px-3 text-xs font-medium border-b-2 border-blue-500 text-zinc-100">
+            Build
+          </button>
+          <button data-tab="run" onclick="switchTab('run')"
+            class="tab-btn h-full px-3 text-xs font-medium border-b-2 border-transparent text-zinc-400 hover:text-zinc-200">
+            Run &amp; Results
+          </button>
+        </nav>
+
+        <div id="active-suite-pill" class="text-xs font-mono text-zinc-400 truncate max-w-md">
+          No suite selected
+        </div>
+      </div>
+
+      <!-- Tab 1: Test Case Builder & Editor -->
+      <section id="tab-builder" class="tab-panel flex-1 overflow-y-auto p-5 space-y-5">
+        <!-- First-run hint: shown only while there are no runs yet -->
+        <div id="demo-banner" class="hidden rounded-xl border border-emerald-900/70 bg-emerald-950/20 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div class="text-xs text-emerald-200">
+            <span class="font-semibold">New here?</span> Run the built-in Mock demo: no device or browser needed, and you get a full Major / Mid / Minor report in seconds.
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="runMockDemo()" class="px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">&#9654; Run the Mock demo</button>
+            <button onclick="dismissDemoBanner()" aria-label="Dismiss" class="px-2 py-1 text-zinc-400 hover:text-zinc-200 text-sm">&times;</button>
+          </div>
+        </div>
+
+        <!-- Suite Metadata & Action Bar -->
+        <div class="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2">
+              <button id="mode-text-btn" onclick="setEditorMode('text')"
+                class="px-3 py-1.5 rounded-md text-xs font-medium bg-zinc-800 text-zinc-100 border border-zinc-700">
+                Steps
+              </button>
+              <button id="mode-visual-btn" onclick="setEditorMode('visual')" title="Advanced: edit each step's fields"
+                class="px-3 py-1.5 rounded-md text-xs font-medium text-zinc-400 hover:text-zinc-200 border border-transparent">
+                Visual
+              </button>
+              <button id="mode-raw-btn" onclick="setEditorMode('raw')" title="Advanced: edit the YAML / JSON file"
+                class="px-3 py-1.5 rounded-md text-xs font-medium text-zinc-400 hover:text-zinc-200 border border-transparent">
+                YAML
+              </button>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <button onclick="saveCurrentSuite()"
+                class="px-3.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition">
+                Save Suite
+              </button>
+              <button id="delete-suite-btn" onclick="deleteCurrentSuite()"
+                class="px-3 py-1.5 rounded-md border border-red-900/60 bg-red-950/30 hover:bg-red-900/40 text-red-300 text-xs font-medium transition">
+                Delete
+              </button>
+            </div>
+          </div>
+
+          <!-- One-line target summary; the full target settings live in the drawer below -->
+          <div class="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/60 px-3 py-2">
+            <div id="target-summary" class="min-w-0 flex items-center gap-2 text-xs"></div>
+            <button id="target-toggle-btn" onclick="toggleTargetDrawer()" aria-expanded="false" aria-controls="target-drawer"
+              class="shrink-0 px-3 py-1 rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-xs text-zinc-200">
+              Configure Target &#9662;
+            </button>
+          </div>
+          <div id="suite-level-errors" class="hidden rounded-lg border border-red-900/70 bg-red-950/30 px-3 py-2 text-xs text-red-300 space-y-1"></div>
+
+          <div id="target-drawer" class="hidden space-y-4">
+          <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+            <div class="md:col-span-2">
+              <label for="suite-name-input" class="block text-[11px] font-medium text-zinc-400 mb-1">Suite Name</label>
+              <input id="suite-name-input" type="text" oninput="syncVisualMeta()"
+                class="w-full px-3 py-1.5 rounded-md bg-zinc-950 border border-zinc-800 text-sm text-zinc-100 focus:outline-none focus:border-blue-500" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-medium text-zinc-400 mb-1">Platform</label>
+              <select id="suite-platform-select" onchange="onPlatformChange()"
+                class="w-full px-3 py-1.5 rounded-md bg-zinc-950 border border-zinc-800 text-sm text-zinc-100 focus:outline-none focus:border-blue-500">
+                <option value="web">Web / Portal (Playwright)</option>
+                <option value="android">Android (UiAutomator2)</option>
+                <option value="ios">iOS (XCUITest)</option>
+                <option value="mock">Mock Dry-Run</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-medium text-zinc-400 mb-1">Target URL / Appium URL</label>
+              <input id="target-primary-input" type="text" oninput="syncTargetConfigInputs()"
+                placeholder="https://... or http://127.0.0.1:4723"
+                class="w-full px-3 py-1.5 rounded-md bg-zinc-950 border border-zinc-800 text-xs font-mono text-zinc-100 focus:outline-none focus:border-blue-500" />
+            </div>
+          </div>
+
+          <!-- Platform-specific Mobile Config + Drag & Drop Uploader -->
+          <div id="mobile-config-panel" class="hidden pt-2 border-t border-zinc-800/80 space-y-3">
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+              <div>
+                <label class="block text-[11px] font-medium text-zinc-400 mb-1">Device Name</label>
+                <input id="mobile-device-name" type="text" oninput="syncTargetConfigInputs()" placeholder="Pixel_8_API_34 / iPhone 15"
+                  class="w-full px-2.5 py-1.5 rounded-md bg-zinc-950 border border-zinc-800 text-xs font-mono text-zinc-100" />
+              </div>
+              <div id="android-pkg-wrap">
+                <label class="block text-[11px] font-medium text-zinc-400 mb-1">appPackage</label>
+                <input id="mobile-app-package" type="text" oninput="syncTargetConfigInputs()" placeholder="com.example.app"
+                  class="w-full px-2.5 py-1.5 rounded-md bg-zinc-950 border border-zinc-800 text-xs font-mono text-zinc-100" />
+              </div>
+              <div id="android-act-wrap">
+                <label class="block text-[11px] font-medium text-zinc-400 mb-1">appActivity</label>
+                <input id="mobile-app-activity" type="text" oninput="syncTargetConfigInputs()" placeholder=".MainActivity"
+                  class="w-full px-2.5 py-1.5 rounded-md bg-zinc-950 border border-zinc-800 text-xs font-mono text-zinc-100" />
+              </div>
+              <div id="ios-bundle-wrap" class="hidden">
+                <label class="block text-[11px] font-medium text-zinc-400 mb-1">bundleId (iOS)</label>
+                <input id="mobile-bundle-id" type="text" oninput="syncTargetConfigInputs()" placeholder="com.example.ios.app"
+                  class="w-full px-2.5 py-1.5 rounded-md bg-zinc-950 border border-zinc-800 text-xs font-mono text-zinc-100" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-medium text-zinc-400 mb-1">APK / APP / IPA Path</label>
+                <input id="mobile-binary-path" type="text" oninput="syncTargetConfigInputs()" placeholder="uploads/app.apk"
+                  class="w-full px-2.5 py-1.5 rounded-md bg-zinc-950 border border-zinc-800 text-xs font-mono text-zinc-100" />
+              </div>
+            </div>
+
+            <!-- Drag & Drop APK / App File Uploader -->
+            <div id="binary-dropzone"
+              class="border-2 border-dashed border-zinc-700 hover:border-blue-500 rounded-lg p-3 text-center bg-zinc-950/60 transition cursor-pointer">
+              <input id="binary-file-input" type="file" accept=".apk,.ipa,.zip,.yaml,.yml,.json" class="hidden" />
+              <div class="text-xs text-zinc-300">
+                Drag &amp; drop <span class="font-mono text-blue-400">.apk</span>, <span class="font-mono text-blue-400">.ipa</span>, or a zipped <span class="font-mono text-blue-400">.app</span> here, or <span class="underline text-blue-400">browse file</span>
+              </div>
+              <div id="upload-status-text" class="text-[11px] font-mono text-zinc-500 mt-1">Uploaded binaries auto-fill target_config path</div>
+            </div>
+          </div>
+          </div><!-- /target-drawer -->
+        </div>
+
+        <!-- Plain-English Steps Panel (default editor) -->
+        <div id="text-editor-panel" class="space-y-3">
+          <div class="flex items-center gap-3">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Test Steps</h2>
+            <span id="text-status-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-zinc-800 text-zinc-400">-</span>
+          </div>
+          <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
+            <div class="xl:col-span-2 space-y-2">
+              <label for="steps-textarea" class="sr-only">Test steps, one per line</label>
+              <textarea id="steps-textarea" rows="20" spellcheck="false" oninput="scheduleTextParse()"
+                placeholder="Test TC-001: Sign in works&#10;Open the app&#10;Type &quot;alice@example.com&quot; into &quot;Email&quot;&#10;Click &quot;Sign In&quot;&#10;Check &quot;Welcome&quot; is visible"
+                class="w-full p-4 rounded-xl bg-zinc-900 border border-zinc-800 font-mono text-xs text-zinc-100 leading-relaxed focus:outline-none focus:border-blue-500"></textarea>
+              <div id="text-errors" class="hidden rounded-lg border border-red-900/70 bg-red-950/30 p-3 text-xs text-red-300 space-y-1"></div>
+            </div>
+            <aside class="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3 space-y-2 xl:max-h-[32rem] overflow-y-auto">
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Supported sentences</div>
+              <div class="text-[11px] text-zinc-500">One step per line. Start a new test with <span class="font-mono text-zinc-300">Test ID: name</span>. Click an example to insert it.</div>
+              <div id="phrase-help-list" class="space-y-0.5"></div>
+            </aside>
+          </div>
+        </div>
+
+        <!-- Visual Step Builder Panel (advanced) -->
+        <div id="visual-builder-panel" class="hidden space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Test Cases &amp; Ordered Steps</h2>
+            <button onclick="addTestCase()"
+              class="px-3 py-1.5 rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-xs font-medium text-zinc-200">
+              + Add Test Case
+            </button>
+          </div>
+          <div id="test-cases-container" class="space-y-4"></div>
+        </div>
+
+        <!-- Raw YAML/JSON Editor Panel -->
+        <div id="raw-editor-panel" class="hidden space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-3">
+              <span class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Raw YAML / JSON Definition</span>
+              <span id="schema-validation-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-zinc-800 text-zinc-300">
+                Idle
+              </span>
+            </div>
+            <div class="flex items-center gap-2">
+              <button onclick="validateRawEditor(true)"
+                class="px-3 py-1 rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-xs text-zinc-200">
+                Validate &amp; Sync to Visual
+              </button>
+            </div>
+          </div>
+          <textarea id="raw-editor-textarea" rows="20" spellcheck="false"
+            oninput="scheduleLiveValidation()"
+            class="w-full p-4 rounded-xl bg-zinc-900 border border-zinc-800 font-mono text-xs text-zinc-100 leading-relaxed focus:outline-none focus:border-blue-500"></textarea>
+          <div id="raw-validation-errors" class="hidden rounded-lg border border-red-900/70 bg-red-950/30 p-3 text-xs font-mono text-red-300 space-y-1"></div>
+        </div>
+      </section>
+
+      <!-- Tab 2: Run & Results (live log + KPIs + grouped errors + per-test steps) -->
+      <section id="tab-run" class="tab-panel hidden flex-1 overflow-y-auto p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <label for="run-selector" class="text-xs font-medium text-zinc-400">Run</label>
+            <select id="run-selector" onchange="loadRunReport(this.value)"
+              class="max-w-xl px-3 py-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-xs font-mono text-zinc-200">
+              <option value="">No runs yet</option>
+            </select>
+            <span id="run-status-pill" class="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-zinc-800 text-zinc-400">-</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="rerun-btn" onclick="rerunSelectedRun()" disabled
+              class="px-3 py-1.5 rounded-md border border-emerald-800 bg-emerald-950/40 hover:bg-emerald-900/40 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-medium text-emerald-300">
+              &#8635; Re-run
+            </button>
+            <button id="delete-run-btn" onclick="deleteSelectedRun()" disabled
+              class="px-3 py-1.5 rounded-md border border-red-900/60 bg-red-950/30 hover:bg-red-900/40 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-medium text-red-300">
+              Delete run
+            </button>
+            <button onclick="exportReport('json')"
+              class="px-3 py-1.5 rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-xs font-medium text-zinc-200">
+              Export JSON
+            </button>
+            <button onclick="exportReport('html')"
+              class="px-3 py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-500 text-xs font-medium text-white">
+              Export HTML Report
+            </button>
+          </div>
+        </div>
+
+        <!-- Summary KPI Cards -->
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-3">
+          <div class="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4">
+            <div class="text-[11px] uppercase tracking-wider text-zinc-400">Total Tests</div>
+            <div id="kpi-total" class="text-2xl font-bold mt-1 text-zinc-100">0</div>
+          </div>
+          <div class="rounded-xl border border-emerald-900/60 bg-emerald-950/20 p-4">
+            <div class="text-[11px] uppercase tracking-wider text-emerald-400">Passed</div>
+            <div id="kpi-passed" class="text-2xl font-bold mt-1 text-emerald-400">0</div>
+          </div>
+          <div class="rounded-xl border border-red-900/70 bg-red-950/25 p-4">
+            <div class="text-[11px] uppercase tracking-wider text-red-400">Major Errors</div>
+            <div id="kpi-major" class="text-2xl font-bold mt-1 text-red-400">0</div>
+          </div>
+          <div class="rounded-xl border border-amber-900/70 bg-amber-950/25 p-4">
+            <div class="text-[11px] uppercase tracking-wider text-amber-400">Mid Errors</div>
+            <div id="kpi-mid" class="text-2xl font-bold mt-1 text-amber-400">0</div>
+          </div>
+          <div class="rounded-xl border border-blue-900/70 bg-blue-950/25 p-4">
+            <div class="text-[11px] uppercase tracking-wider text-blue-400">Minor Errors</div>
+            <div id="kpi-minor" class="text-2xl font-bold mt-1 text-blue-400">0</div>
+          </div>
+        </div>
+
+        <!-- Live log: open while running, collapsed after the run so results stay in view -->
+        <details id="console-panel" class="rounded-xl border border-zinc-800 bg-zinc-900/40 overflow-hidden">
+          <summary class="px-4 py-2.5 flex items-center justify-between cursor-pointer select-none">
+            <span class="flex items-center gap-3">
+              <span class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Live Log</span>
+              <span id="ws-status-pill" class="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-zinc-800 text-zinc-400">Idle</span>
+            </span>
+            <span class="flex items-center gap-2">
+              <label class="flex items-center gap-1.5 text-xs text-zinc-400 cursor-pointer" onclick="event.stopPropagation()">
+                <input id="console-failures-only" type="checkbox" onchange="setConsoleFailuresOnly(this.checked)" class="accent-red-500" />
+                Failures only
+              </label>
+              <button onclick="event.preventDefault(); clearConsole()" class="px-2.5 py-1 rounded border border-zinc-800 text-xs text-zinc-400 hover:text-zinc-200">
+                Clear
+              </button>
+            </span>
+          </summary>
+          <div id="console-output" class="h-64 overflow-y-auto border-t border-zinc-800 bg-zinc-950/60 p-4 font-mono text-xs space-y-1.5">
+            <div class="text-zinc-500">Click "Run Suite" in the top bar to stream execution logs here.</div>
+          </div>
+        </details>
+
+        <!-- Filter Bar -->
+        <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-900/40 px-3 py-2">
+          <div class="flex items-center gap-1.5">
+            <span class="text-xs text-zinc-400 mr-2">Severity Filter:</span>
+            <button data-sev="all" onclick="setSeverityFilter('all')" class="sev-filter-btn px-2.5 py-1 rounded text-xs font-medium bg-zinc-800 text-zinc-100">All</button>
+            <button data-sev="major" onclick="setSeverityFilter('major')" class="sev-filter-btn px-2.5 py-1 rounded text-xs font-medium text-red-300 hover:bg-red-950/40">Major</button>
+            <button data-sev="mid" onclick="setSeverityFilter('mid')" class="sev-filter-btn px-2.5 py-1 rounded text-xs font-medium text-amber-300 hover:bg-amber-950/40">Mid</button>
+            <button data-sev="minor" onclick="setSeverityFilter('minor')" class="sev-filter-btn px-2.5 py-1 rounded text-xs font-medium text-blue-300 hover:bg-blue-950/40">Minor</button>
+          </div>
+          <input id="error-search-input" type="text" oninput="renderReportErrors()" placeholder="Filter by Test ID, action, or error..."
+            class="w-64 px-3 py-1 rounded-md bg-zinc-950 border border-zinc-800 text-xs text-zinc-200 focus:outline-none focus:border-blue-500" />
+        </div>
+
+        <!-- Grouped Error Sections: Major -> Mid -> Minor -->
+        <div id="grouped-errors-container" class="space-y-4">
+          <div class="text-xs text-zinc-500">Run a suite or select a run from history to inspect categorized errors.</div>
+        </div>
+
+        <!-- Every test with its step-by-step outcome -->
+        <div class="space-y-2">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">All Tests</h2>
+          <div id="test-tree-container" class="space-y-2"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Import YAML/JSON Modal -->
+  <div id="import-modal" role="dialog" aria-modal="true" aria-label="Import test suite" data-modal data-on-close="closeImportModal"
+    class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-2xl rounded-xl border border-zinc-800 bg-zinc-900 shadow-2xl overflow-hidden">
+      <div class="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
+        <h3 class="text-sm font-semibold text-zinc-100">Import Test Suite (YAML or JSON)</h3>
+        <button onclick="closeImportModal()" class="text-zinc-400 hover:text-zinc-200 text-sm">&times;</button>
+      </div>
+      <div class="p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="text-xs text-zinc-400">Paste YAML/JSON below or upload a `.yaml`/`.json` file:</span>
+          <input id="import-file-input" type="file" accept=".yaml,.yml,.json" onchange="handleImportFileSelect(event)"
+            class="text-xs text-zinc-300 file:mr-2 file:py-1 file:px-2.5 file:rounded file:border-0 file:text-xs file:bg-zinc-800 file:text-zinc-200 hover:file:bg-zinc-700" />
+        </div>
+        <textarea id="import-textarea" rows="14" spellcheck="false"
+          placeholder="suite_name: My Suite&#10;platform: web&#10;target_config:&#10;  url: http://127.0.0.1:8000/test-portal&#10;tests: ..."
+          class="w-full p-3 rounded-lg bg-zinc-950 border border-zinc-800 font-mono text-xs text-zinc-100 focus:outline-none focus:border-blue-500"></textarea>
+        <div id="import-error-box" class="hidden text-xs font-mono text-red-300 bg-red-950/30 border border-red-900/60 rounded p-2.5"></div>
+      </div>
+      <div class="px-4 py-3 border-t border-zinc-800 flex justify-end gap-2 bg-zinc-950/50">
+        <button onclick="closeImportModal()" class="px-3 py-1.5 rounded-md border border-zinc-700 text-xs text-zinc-300">Cancel</button>
+        <button onclick="submitImportModal()" class="px-4 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white">Import Suite</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Screenshot Lightbox Modal -->
+  <div id="screenshot-modal" role="dialog" aria-modal="true" aria-label="Failure screenshot" data-modal data-on-close="closeScreenshotModal"
+    onclick="closeScreenshotModal()" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-6">
+    <div onclick="event.stopPropagation()" class="max-w-5xl w-full rounded-xl border border-zinc-700 bg-zinc-900 overflow-hidden shadow-2xl">
+      <div class="px-4 py-2.5 border-b border-zinc-800 flex items-center justify-between">
+        <span id="screenshot-modal-title" class="text-xs font-mono text-zinc-300">Failure Screenshot</span>
+        <button onclick="closeScreenshotModal()" class="px-2 py-0.5 rounded bg-zinc-800 text-xs text-zinc-200 hover:bg-zinc-700">Close</button>
+      </div>
+      <div class="p-4 bg-zinc-950 flex justify-center max-h-[80vh] overflow-auto">
+        <img id="screenshot-modal-img" src="" alt="Failure Screenshot" class="max-w-full rounded border border-zinc-800" />
+      </div>
+    </div>
+  </div>
+
+  <!-- New Test Suite: "What are you testing?" picker, Android setup, and sample templates -->
+  <div id="template-modal" role="dialog" aria-modal="true" aria-labelledby="new-suite-title" data-modal data-on-close="closeTemplateModal"
+    class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-2xl rounded-xl border border-zinc-800 bg-zinc-900 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+      <div class="px-4 py-3 border-b border-zinc-800 flex items-center justify-between gap-2">
+        <button id="new-suite-back-btn" onclick="showNewSuiteView('pick')" class="hidden text-xs text-zinc-400 hover:text-zinc-200">&larr; Back</button>
+        <h3 id="new-suite-title" class="text-sm font-semibold text-zinc-100 flex-1">What are you testing?</h3>
+        <button onclick="closeTemplateModal()" aria-label="Close" class="text-zinc-400 hover:text-zinc-200 text-sm">&times;</button>
+      </div>
+
+      <!-- View: pick a platform -->
+      <div id="new-suite-pick" class="p-4 space-y-4 overflow-y-auto">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <button type="button" onclick="startNewWebSuite()" data-platform-card="web"
+            class="text-left rounded-lg border border-zinc-800 bg-zinc-950/60 hover:border-blue-500 focus:border-blue-500 focus:outline-none p-4 space-y-2 transition">
+            <div class="text-2xl" aria-hidden="true">🌐</div>
+            <div class="text-sm font-semibold text-zinc-100">Website</div>
+            <div class="text-[11px] text-zinc-400">Any web page, tested in Chrome. Nothing to install.</div>
+          </button>
+          <button type="button" onclick="showNewSuiteView('android')" data-platform-card="android"
+            class="text-left rounded-lg border border-emerald-800/70 bg-zinc-950/60 hover:border-emerald-500 focus:border-emerald-500 focus:outline-none p-4 space-y-2 transition">
+            <div class="text-2xl" aria-hidden="true">🤖</div>
+            <div class="text-sm font-semibold text-zinc-100">Android app</div>
+            <div class="text-[11px] text-zinc-400">A phone or emulator via ADB + Appium. Upload an APK or pick an installed app.</div>
+          </button>
+          <button type="button" onclick="startNewIosSuite()" data-platform-card="ios"
+            class="text-left rounded-lg border border-zinc-800 bg-zinc-950/60 hover:border-purple-500 focus:border-purple-500 focus:outline-none p-4 space-y-2 transition">
+            <div class="text-2xl" aria-hidden="true">🍎</div>
+            <div class="text-sm font-semibold text-zinc-100">iPhone / iPad app</div>
+            <div class="text-[11px] text-zinc-400">Simulator or device via Appium XCUITest (macOS only). Guided setup coming soon.</div>
+          </button>
+        </div>
+        <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+          <button type="button" onclick="showNewSuiteView('samples')" class="text-blue-300 hover:underline">Start from a sample suite</button>
+          <button type="button" onclick="useMockDemoTemplate()" class="text-amber-300 hover:underline">Try a demo (no device needed)</button>
+        </div>
+      </div>
+
+      <!-- View: Android setup -->
+      <div id="new-suite-android" class="hidden p-4 space-y-4 overflow-y-auto text-xs">
+        <section class="space-y-1.5">
+          <div class="flex items-center justify-between">
+            <label for="android-device-select" class="font-semibold text-zinc-200">1. Phone or emulator</label>
+            <button type="button" onclick="loadAndroidDevices()" class="text-blue-300 hover:underline">↻ Rescan</button>
+          </div>
+          <select id="android-device-select" onchange="onAndroidDeviceChange()"
+            class="w-full rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-zinc-100"></select>
+          <div id="android-device-status" class="text-[11px] text-zinc-400"></div>
+        </section>
+
+        <section class="space-y-1.5">
+          <label for="android-appium-url" class="font-semibold text-zinc-200 block">2. Appium server</label>
+          <div class="flex gap-2">
+            <input id="android-appium-url" value="http://127.0.0.1:4723" spellcheck="false"
+              class="flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1.5 font-mono text-zinc-100" />
+            <button type="button" onclick="checkAndroidAppium()" class="px-3 rounded-md border border-zinc-700 hover:bg-zinc-800 text-zinc-200">Check</button>
+          </div>
+          <div id="android-appium-status" class="text-[11px] text-zinc-400"></div>
+        </section>
+
+        <section class="space-y-2">
+          <div class="font-semibold text-zinc-200">3. App to test</div>
+          <div class="flex gap-4">
+            <label class="flex items-center gap-1.5 text-zinc-300"><input type="radio" name="android-app-source" value="apk" checked onchange="setAndroidAppSource('apk')"> Upload an APK</label>
+            <label class="flex items-center gap-1.5 text-zinc-300"><input type="radio" name="android-app-source" value="installed" onchange="setAndroidAppSource('installed')"> App already on the phone</label>
+          </div>
+          <div id="android-apk-box" class="space-y-1">
+            <input id="android-apk-input" type="file" accept=".apk" onchange="uploadAndroidApk()"
+              class="block w-full text-zinc-300 file:mr-3 file:rounded-md file:border-0 file:bg-zinc-800 file:px-3 file:py-1.5 file:text-zinc-200" />
+          </div>
+          <div id="android-installed-box" class="hidden space-y-1.5">
+            <input id="android-package-input" list="android-package-list" placeholder="Start typing, e.g. com.example.shop" spellcheck="false"
+              onchange="resolveAndroidActivity()"
+              class="w-full rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1.5 font-mono text-zinc-100" />
+            <datalist id="android-package-list"></datalist>
+            <input id="android-activity-input" placeholder="Launch screen (filled in automatically), e.g. .MainActivity" spellcheck="false"
+              class="w-full rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1.5 font-mono text-zinc-100" />
+          </div>
+          <div id="android-app-status" class="text-[11px] text-zinc-400"></div>
+        </section>
+
+        <section class="space-y-1.5">
+          <label for="android-suite-name" class="font-semibold text-zinc-200 block">Suite name</label>
+          <input id="android-suite-name" placeholder="My Android app" class="w-full rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-zinc-100" />
+        </section>
+
+        <div class="flex justify-end gap-2 pt-1">
+          <button type="button" onclick="showNewSuiteView('pick')" class="px-3 py-1.5 rounded-md border border-zinc-700 text-zinc-300">Back</button>
+          <button type="button" id="android-create-btn" onclick="createAndroidSuite()"
+            class="px-4 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 font-semibold text-white">Create &amp; write steps</button>
+        </div>
+      </div>
+
+      <!-- View: sample suites -->
+      <div id="new-suite-samples" class="hidden overflow-y-auto">
+        <div id="template-list" class="p-4 grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm dialog (replaces window.confirm) -->
+  <div id="confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-message" data-modal data-on-close="cancelConfirmDialog"
+    class="hidden fixed inset-0 z-[60] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-xl border border-zinc-800 bg-zinc-900 shadow-2xl overflow-hidden">
+      <div id="confirm-message" class="p-4 text-sm text-zinc-200"></div>
+      <div class="px-4 py-3 border-t border-zinc-800 flex justify-end gap-2 bg-zinc-950/50">
+        <button onclick="cancelConfirmDialog()" class="px-3 py-1.5 rounded-md border border-zinc-700 text-xs text-zinc-300">Cancel</button>
+        <button id="confirm-ok-btn" onclick="acceptConfirmDialog()" class="px-4 py-1.5 rounded-md bg-red-600 hover:bg-red-500 text-xs font-semibold text-white">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast notifications (replace window.alert) -->
+  <div id="toast-container" aria-live="polite" class="fixed bottom-4 right-4 z-[70] flex flex-col gap-2 w-80"></div>
+
+  <!-- Classic scripts share one global scope (inline onclick handlers rely on it). core.js first, main.js last. -->
+  <script src="/js/core.js"></script>
+  <script src="/js/ui.js"></script>
+  <script src="/js/library.js"></script>
+  <script src="/js/builder.js"></script>
+  <script src="/js/textsteps.js"></script>
+  <script src="/js/newsuite.js"></script>
+  <script src="/js/uploads.js"></script>
+  <script src="/js/run.js"></script>
+  <script src="/js/report.js"></script>
+  <script src="/js/main.js"></script>
+</body>
+</html>
